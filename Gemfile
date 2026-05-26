@@ -13,7 +13,7 @@ gem "redis", "~> 4.0.1"
 gem "oj", "~> 3.16"
 # Redis (cache + pendentes de IA)
 gem "redis-client", "~> 0.22"
-gem "connection_pool", "~> 2.4"
+gem "connection_pool", "~> 3.0"
 # Rate limit e deadline de request
 gem "rack-attack", "~> 6.7"
 gem "rack-timeout", "~> 0.7"
