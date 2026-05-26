@@ -7,7 +7,7 @@ gem "pg", "~> 1.5"
 # Use the Puma web server [https://github.com/puma/puma]
 gem "puma", "~> 6.4"
 
-gem "redis", "~> 4.0.1"
+gem "redis", "~> 5.4.1"
 
 # JSON rápido (fallback enquanto não há gem Magnus/serde_json custom)
 gem "oj", "~> 3.16"
