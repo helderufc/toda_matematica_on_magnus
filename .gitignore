@@ -31,3 +31,12 @@
 # Ignore key files for decrypting credentials and more.
 /config/*.key
 
+# Rust build artifacts (regenerados via `cargo build --release` em edge/).
+# Cargo.lock NÃO entra aqui porque edge/ é um binário — versões fixas garantem
+# build reproduzível em CI e Docker.
+/edge/target/
+
+# Relatórios HTML do k6 (gerados em cada run)
+/magnus_report*.html
+
+

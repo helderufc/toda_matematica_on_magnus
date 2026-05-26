@@ -1,0 +1,89 @@
+# Infra para Magnus PoC — Postgres + Redis + PgBouncer.
+# Rails fica no host (faster iteration, mesmo lado da máquina nos benchmarks).
+#
+# Uso:
+#   docker compose up -d
+#   docker compose down -v   # zera dados também
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: magnus-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-postgres}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-123456}
+      # Cria o DB de development direto; os outros via init.sql
+      POSTGRES_DB: toda_matematica_development
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./config/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # max_connections=100 igual ao benchmark (defesa do Ruby fica forte).
+    # shared_buffers e work_mem dimensionados pra 100 conexões + 4GB RAM dedicado.
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=100"
+      - "-c"
+      - "shared_buffers=512MB"
+      - "-c"
+      - "effective_cache_size=2GB"
+      - "-c"
+      - "work_mem=4MB"
+      - "-c"
+      - "synchronous_commit=off"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-postgres}"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: magnus-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    # Sem persistência em disco — é cache + estado efêmero da IA (RN14)
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.1-p0
+    container_name: magnus-pgbouncer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DATABASE_USER:-postgres}
+      DB_PASSWORD: ${DATABASE_PASSWORD:-123456}
+      # Sem DB_NAME → vira "*" (wildcard, deixa o Rails escolher o database name)
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 1000
+      # Transaction mode multiplexa: 60 backend cobrem ~240 client conns curtas.
+      # Sobra 30/100 no Postgres pra autovacuum/admin/superuser_reserved (3).
+      DEFAULT_POOL_SIZE: 60
+      RESERVE_POOL_SIZE: 10
+      RESERVE_POOL_TIMEOUT: 2
+      SERVER_RESET_QUERY: DISCARD ALL
+      LISTEN_PORT: 6432
+    ports:
+      - "127.0.0.1:6432:6432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U ${DATABASE_USER:-postgres}"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+volumes:
+  postgres_data:

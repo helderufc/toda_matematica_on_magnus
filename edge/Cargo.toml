@@ -1,0 +1,25 @@
+[package]
+name = "edge"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum             = "0.7"
+tokio            = { version = "1", features = ["full"] }
+tower            = { version = "0.5", features = ["limit"] }
+tower-http       = { version = "0.5", features = ["compression-gzip", "trace", "fs"] }
+hyper            = { version = "1", features = ["client", "http1"] }
+hyper-util       = { version = "0.1", features = ["client", "client-legacy", "tokio", "http1"] }
+http-body-util   = "0.1"
+tracing          = "0.1"
+tracing-subscriber = "0.3"
+tikv-jemallocator = "0.5"
+# Edge cache em memória — moka faz cache concurrent-safe com TTL
+moka             = { version = "0.12", features = ["future"] }
+bytes            = "1"
+http             = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"

@@ -23,8 +23,20 @@ Rails.application.configure do
     config.action_controller.perform_caching = false
   end
 
-  # Change to :null_store to avoid any caching.
-  config.cache_store = :memory_store
+  # Redis em dev pra testar carga com cache realista. ENV["DISABLE_REDIS_CACHE"]=1 cai pra memory_store.
+  # pool: precisa cobrir todas as threads do Puma (default da Rails é 5 — engargala em 60 threads).
+  config.cache_store = ENV["DISABLE_REDIS_CACHE"] ? :memory_store : [
+    :redis_cache_store,
+    {
+      url: ENV.fetch("REDIS_URL", "redis://localhost:6379/0"),
+      namespace: "cache",
+      pool: { size: ENV.fetch("RAILS_MAX_THREADS", 5).to_i + 5, timeout: 1 },
+      connect_timeout: 0.5,
+      read_timeout: 0.5,
+      write_timeout: 0.5
+    }
+  ]
+  config.action_controller.perform_caching = true
 
   # Store uploaded files on the local file system (see config/storage.yml for options).
   config.active_storage.service = :local

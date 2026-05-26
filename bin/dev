@@ -1,2 +1,27 @@
-#!/usr/bin/env ruby
-exec "./bin/rails", "server", *ARGV
+#!/usr/bin/env bash
+# Sobe Puma com jemalloc preloaded. Equiparável às outras stacks do benchmark
+# (Spring/JVM, FastAPI/CPython) — workers, threads e pool definidos via ENV/.env.
+
+set -e
+
+# Carrega .env mas respeita vars já definidas no shell (override via CLI funciona).
+if [ -f .env ]; then
+  while IFS='=' read -r key value; do
+    [[ -z "$key" || "$key" =~ ^# ]] && continue
+    [[ -n "${!key+x}" ]] && continue
+    export "$key=$value"
+  done < .env
+fi
+
+# Remove socket Unix órfão de execução anterior (Puma reclama se o arquivo já existe).
+if [ -n "${PUMA_SOCKET:-}" ] && [ -S "$PUMA_SOCKET" ]; then
+  rm -f "$PUMA_SOCKET"
+fi
+
+# jemalloc só vale a pena pra alocação multi-thread MRI; ignore se libjemalloc.so
+# não existir no host.
+if [ -z "$LD_PRELOAD" ] && [ -f "/usr/lib/libjemalloc.so" ]; then
+  export LD_PRELOAD=/usr/lib/libjemalloc.so
+fi
+
+exec bundle exec puma -C config/puma.rb -e "${RAILS_ENV:-development}" "$@"

@@ -1,15 +1,19 @@
 ENV["RAILS_ENV"] ||= "test"
+ENV["REDIS_URL"] ||= "redis://localhost:6379/15"
+ENV["DATABASE_USER"] ||= "postgres"
+ENV["UPLOAD_DIR"] ||= File.expand_path("../tmp/test_uploads", __dir__)
+
 require_relative "../config/environment"
 require "rails/test_help"
 
 module ActiveSupport
   class TestCase
-    # Run tests in parallel with specified workers
-    parallelize(workers: :number_of_processors)
+    self.use_transactional_tests = true
 
-    # Setup all fixtures in test/fixtures/*.yml for all tests in alphabetical order.
-    fixtures :all
-
-    # Add more helper methods to be used by all tests here...
+    setup do
+      REDIS.with { |c| c.call("FLUSHDB") }
+      FileUtils.rm_rf(ENV["UPLOAD_DIR"])
+      FileUtils.mkdir_p(ENV["UPLOAD_DIR"])
+    end
   end
 end
