@@ -4,6 +4,13 @@
 /.git/
 /.gitignore
 
+# Artefatos de build do edge (Rust) — pesados e recompilados no Dockerfile.edge.
+/edge/target/
+
+# Relatórios de load test gerados.
+/magnus_report.html
+/magnus_final*.html
+
 # Ignore bundler config.
 /.bundle
 

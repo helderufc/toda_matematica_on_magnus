@@ -1,9 +1,12 @@
-# Infra para Magnus PoC — Postgres + Redis + PgBouncer.
-# Rails fica no host (faster iteration, mesmo lado da máquina nos benchmarks).
+# Stack Magnus completa em Docker — infra (Postgres + Redis + PgBouncer) + app
+# (Puma/Rails) + borda (Axum). Axum fala com Puma por Unix socket num volume
+# compartilhado (puma_sock); ambos rodam no uid 1000 pra dividirem o socket.
 #
 # Uso:
-#   docker compose up -d
-#   docker compose down -v   # zera dados também
+#   docker compose up -d --build      # sobe tudo
+#   docker compose down -v            # zera dados e socket também
+#
+# Porta exposta no host: 8080 (Axum). Bater o k6 em http://localhost:8080.
 
 services:
   postgres:
@@ -85,5 +88,66 @@ services:
       timeout: 2s
       retries: 10
 
+  # App Rails atrás do Puma, falando por Unix socket pro Axum.
+  puma:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: magnus-puma
+    restart: unless-stopped
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # .env traz SECRET_KEY_BASE, WEB_CONCURRENCY, RAILS_MAX_THREADS etc.
+    # O bloco environment abaixo sobrescreve o que muda dentro da rede do compose.
+    env_file:
+      - .env
+    environment:
+      RAILS_ENV: production
+      # Rede interna do compose: alcança os serviços pelo nome.
+      DATABASE_HOST: pgbouncer
+      DATABASE_PORT: 6432
+      # PgBouncer transaction mode exige os dois OFF (armadilha #4 do CLAUDE.md).
+      DATABASE_PREPARED_STATEMENTS: "false"
+      DATABASE_ADVISORY_LOCKS: "false"
+      REDIS_URL: redis://redis:6379/0
+      # Bind no socket compartilhado em vez de TCP.
+      PUMA_SOCKET: /sock/puma.sock
+      # Rate limit desligado pro benchmark (parity com README).
+      DISABLE_RACK_ATTACK: "1"
+    volumes:
+      - puma_sock:/sock
+      - uploads:/rails/storage
+    healthcheck:
+      # "saudável" = socket criado pelo Puma; é o que o edge precisa pra conectar.
+      test: ["CMD-SHELL", "test -S /sock/puma.sock"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Borda Axum (Rust) — única porta exposta no host.
+  edge:
+    build:
+      context: .
+      dockerfile: Dockerfile.edge
+    container_name: magnus-edge
+    restart: unless-stopped
+    depends_on:
+      puma:
+        condition: service_healthy
+    environment:
+      PUMA_SOCKET: /sock/puma.sock
+      EDGE_BIND: 0.0.0.0:8080
+    ports:
+      - "8080:8080"
+    volumes:
+      - puma_sock:/sock
+
 volumes:
   postgres_data:
+  # Socket Unix Axum↔Puma. Volume nomeado (não tmpfs) pra ser compartilhado
+  # entre os dois containers no mesmo host.
+  puma_sock:
+  uploads:

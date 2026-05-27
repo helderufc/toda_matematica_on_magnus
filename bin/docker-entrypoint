@@ -1,7 +1,15 @@
 #!/bin/bash -e
 
-# If running the rails server then create or migrate existing database
-if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
+# Socket Unix órfão pode sobrar no volume compartilhado entre restarts — Puma
+# recusa subir se o arquivo já existe.
+if [ -n "${PUMA_SOCKET:-}" ] && [ -S "$PUMA_SOCKET" ]; then
+  rm -f "$PUMA_SOCKET"
+fi
+
+# Prepara o banco (cria se faltar, migra) antes de subir o Puma. O DB de production
+# já é criado pelo init.sql do Postgres, então aqui normalmente só roda migrations.
+if [ "${1}" = "bundle" ] || \
+   { [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; }; then
   ./bin/rails db:prepare
 fi
 

@@ -47,42 +47,62 @@ Reproduzir: `BASE_URL=http://localhost:8080 k6 run script/gets.js` (com a infra 
 
 ## Como rodar
 
-### Pré-requisitos
+A stack inteira roda em Docker (infra + Puma/Rails + Axum). O caminho host-nativo
+(gems no rbenv, cargo local) continua disponível como alternativa de dev rápido.
 
-- Ruby 4.0.4 (`rbenv install 4.0.4`)
-- Docker + Docker Compose
-- Rust + cargo (`sudo pacman -S rustup && rustup default stable`) — pro crate `edge/`
-- k6 (`sudo pacman -S k6`) — pro load test
+### Opção A — tudo em Docker (recomendado)
 
-### Setup uma vez
+**Pré-requisitos:** Docker + Docker Compose. k6 só se for rodar o load test.
 
 ```bash
-# 1. Libera as portas que o docker compose usa
+# 1. Libera as portas que o compose usa (se você tem Postgres/Redis no host)
 sudo systemctl stop postgresql redis
 
-# 2. Sobe infra (Postgres + Redis + PgBouncer)
-docker compose up -d
+# 2. Sobe tudo: Postgres + Redis + PgBouncer + Puma + Axum
+docker compose up -d --build
 
-# 3. Instala gems Ruby
-bundle install
-
-# 4. Compila o edge proxy em release
-cd edge && cargo build --release && cd ..
-
-# 5. Migrations (dev + production)
-bin/rails db:migrate
-RAILS_ENV=production bin/rails db:migrate
+# 3. Sanity check (única porta publicada no host é a 8080, do Axum)
+curl -s http://localhost:8080/up   # → 200
 ```
 
-`.env` já vem preenchido com credenciais locais. Em production, troque `SECRET_KEY_BASE` por algo de verdade (`openssl rand -hex 32`).
+Primeiro boot leva ~1-2 min: o entrypoint do Puma roda `db:prepare` (migrations) e o
+`edge` só sobe quando o Puma fica `healthy` (healthcheck = socket Unix criado). Os dados
+ficam no volume `postgres_data`; `docker compose down -v` zera tudo (incl. o socket).
 
-### Subir pro load test
+| Serviço | Imagem | Porta no host |
+|---|---|---|
+| `edge` | `Dockerfile.edge` (Axum/Rust) | **8080** |
+| `puma` | `Dockerfile` (Rails/Puma) | — (só socket Unix) |
+| `pgbouncer` / `postgres` / `redis` | infra | 6432 / 5432 / 6379 |
+
+`puma` e `edge` falam por **Unix socket** num volume compartilhado (`puma_sock:/sock`);
+ambos rodam no uid 1000 pra dividirem o socket. Dentro da rede do compose o app alcança
+`pgbouncer:6432` e `redis:6379` pelos nomes de serviço, com `prepared_statements` e
+`advisory_locks` **off** (exigência do PgBouncer transaction mode).
+
+> **Reverter** o stop do host: `sudo systemctl start postgresql redis`.
+> Em production de verdade, troque `SECRET_KEY_BASE` no `.env` (`openssl rand -hex 32`).
+
+### Opção B — host nativo (dev rápido)
+
+**Pré-requisitos extras:** Ruby 4.0.4 (`rbenv install 4.0.4`), Rust + cargo
+(`rustup default stable`).
 
 ```bash
-# Terminal 1 — Puma em production atrás do socket Unix
+# 1. Sobe só a infra em Docker
+sudo systemctl stop postgresql redis
+docker compose up -d postgres redis pgbouncer
+
+# 2. Gems + edge proxy + migrations
+bundle install
+cd edge && cargo build --release && cd ..
+bin/rails db:migrate
+RAILS_ENV=production bin/rails db:migrate
+
+# 3. Terminal 1 — Puma em production atrás do socket Unix
 RAILS_ENV=production DISABLE_RACK_ATTACK=1 bin/dev
 
-# Terminal 2 — Axum em :8080 fazendo proxy + cache
+# 4. Terminal 2 — Axum em :8080 fazendo proxy + cache
 PUMA_SOCKET=/tmp/puma.sock EDGE_BIND=0.0.0.0:8080 ./edge/target/release/edge
 
 # Sanity check

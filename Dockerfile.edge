@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+# check=error=true
+
+# Borda Axum (Rust) — proxy Unix socket + edge cache. Fala com o Puma por
+# /sock/puma.sock (volume compartilhado). jemalloc vem estático via tikv-jemallocator,
+# então não precisa de lib do sistema.
+#
+# Build: docker compose build edge   (contexto = raiz do repo)
+
+# ── Build stage ──────────────────────────────────────────────────────────────
+FROM rust:slim-bookworm AS build
+# tikv-jemalloc-sys compila jemalloc do source — precisa de make + compilador C.
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y build-essential && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+WORKDIR /edge
+
+# Cacheia o build das dependências separado do código (rebuild rápido editando src/).
+COPY edge/Cargo.toml edge/Cargo.lock ./
+RUN mkdir src && echo "fn main() {}" > src/main.rs && \
+    cargo build --release && \
+    rm -rf src
+
+COPY edge/src ./src
+# touch garante que o cargo recompile o main real (não o stub cacheado).
+RUN touch src/main.rs && cargo build --release
+
+# ── Imagem final ──────────────────────────────────────────────────────────────
+FROM debian:bookworm-slim
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y ca-certificates && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives && \
+    useradd --uid 1000 --create-home --shell /bin/bash app && \
+    mkdir -p /sock /app/public && \
+    chown -R 1000:1000 /sock /app
+
+WORKDIR /app
+COPY --from=build /edge/target/release/edge /usr/local/bin/edge
+
+USER 1000:1000
+
+# STATIC_DIR default ./public (vazio aqui; /static não é exercitado no benchmark).
+ENV EDGE_BIND="0.0.0.0:8080" \
+    STATIC_DIR="/app/public"
+EXPOSE 8080
+CMD ["edge"]
