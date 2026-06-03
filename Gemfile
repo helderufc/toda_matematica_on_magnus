@@ -5,7 +5,7 @@ gem "rails", "~> 8.1.3"
 # PostgreSQL — driver nativo MRI
 gem "pg", "~> 1.5"
 # Use the Puma web server [https://github.com/puma/puma]
-gem "puma", "~> 6.4"
+gem "puma", "~> 8.0"
 
 gem "redis", "~> 4.0.1"
 
