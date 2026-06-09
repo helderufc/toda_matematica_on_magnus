@@ -10,7 +10,7 @@ gem "puma", "~> 6.4"
 gem "redis", "~> 4.0.1"
 
 # JSON rápido (fallback enquanto não há gem Magnus/serde_json custom)
-gem "oj", "~> 3.16"
+gem "oj", "~> 3.17"
 # Redis (cache + pendentes de IA)
 gem "redis-client", "~> 0.22"
 gem "connection_pool", "~> 2.4"
