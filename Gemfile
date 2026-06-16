@@ -12,7 +12,7 @@ gem "redis", "~> 4.0.1"
 # JSON rápido (fallback enquanto não há gem Magnus/serde_json custom)
 gem "oj", "~> 3.16"
 # Redis (cache + pendentes de IA)
-gem "redis-client", "~> 0.22"
+gem "redis-client", "~> 0.30"
 gem "connection_pool", "~> 2.4"
 # Rate limit e deadline de request
 gem "rack-attack", "~> 6.7"
